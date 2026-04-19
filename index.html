@@ -1,0 +1,584 @@
+import { useState, useEffect, useRef, useCallback } from "react"
+
+// ─── STORAGE KEYS ────────────────────────────────────────────────
+const SK = { cfg: "ekuatiko:invite:cfg:v1", rsvp: "ekuatiko:invite:rsvp:v1" }
+
+// ─── DEFAULTS ────────────────────────────────────────────────────
+const DEF = {
+  nome: "Daniela Paulo", primeiro: "Daniela", idade: 25,
+  data: "2026-06-14T20:00:00", portas: "19h45",
+  local: "Espaço Jardins do Kwanza",
+  morada: "Rua das Acácias, Sumbe · Kwanza-Sul",
+  maps: "https://www.google.com/maps/search/Sumbe+Kwanza+Sul+Angola",
+  wa: "244900000000", prazo: "7 de Junho de 2026",
+  tags: "✨ Traje: Elegante,🎂 Jantar incluído,⏱ Pontualidade recomendada,📸 Momento fotográfico",
+  texto: "Há pessoas que chegam às nossas vidas e tornam-nas mais bonitas simplesmente por existirem.\n\nTu és uma dessas pessoas.\n\nÉ com o coração cheio de alegria e gratidão que te convido a partilhar comigo um dos momentos mais especiais da minha vida.\n\nVinte e cinco anos — um número que só faz sentido quando sei que o celebrarei rodeada das pessoas que mais amo.\n\nQuero-te lá.",
+  pin: "1234",
+}
+
+// ─── STORAGE HELPERS ─────────────────────────────────────────────
+const stor = {
+  get: async (k) => { try { const r = await window.storage.get(k); return r ? JSON.parse(r.value) : null } catch { return null } },
+  set: async (k, v) => { try { await window.storage.set(k, JSON.stringify(v)) } catch(e) { console.error(e) } },
+}
+
+// ─── INJECT FONTS & CSS ──────────────────────────────────────────
+const CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=Jost:wght@300;400;500;600&display=swap');
+.inv-root{--bg:#09050a;--bg2:#140b10;--bg3:#1e1018;--gold:#c9a86c;--gold2:#e8d4a8;--rose:#f5c0cc;--rose2:#c46a8a;--tx:#f2e8ec;--mu:#9a8089;--bdr:rgba(201,168,108,.15);background:var(--bg);color:var(--tx);font-family:'Jost',sans-serif;font-weight:300;min-height:100vh;overflow-x:hidden;position:relative}
+.inv-root *{box-sizing:border-box}
+.inv-root canvas{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:0;opacity:.45}
+.inv-root section{position:relative;z-index:1;padding:4rem 1.4rem}
+.inv-hero{min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:2rem 1.5rem 4rem;z-index:1}
+.inv-tag{font-size:.68rem;letter-spacing:.32em;text-transform:uppercase;color:var(--gold);margin-bottom:1.2rem;display:block}
+.inv-name{font-family:'Cormorant Garamond',serif;font-size:clamp(3rem,14vw,6.5rem);font-weight:300;line-height:.93;letter-spacing:-.02em;color:var(--tx);margin-bottom:.5rem}
+.inv-name em{font-style:italic;color:var(--rose)}
+.inv-sub{font-family:'Cormorant Garamond',serif;font-size:clamp(1rem,4vw,1.5rem);font-weight:300;font-style:italic;color:var(--gold2);letter-spacing:.05em;margin-bottom:2.5rem}
+.inv-rule{width:70px;height:1px;background:linear-gradient(90deg,transparent,var(--gold),transparent);margin:0 auto 2.5rem}
+.inv-cd{display:flex;gap:.85rem;justify-content:center;flex-wrap:wrap;margin-bottom:2.5rem}
+.inv-cdb{background:var(--bg3);border:1px solid var(--bdr);border-radius:12px;padding:.85rem 1.1rem;min-width:68px;text-align:center}
+.inv-cdb span:first-child{font-family:'Cormorant Garamond',serif;font-size:clamp(1.8rem,7vw,2.4rem);font-weight:600;color:var(--gold);line-height:1;display:block}
+.inv-cdb span:last-child{font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;color:var(--mu);margin-top:.3rem;display:block}
+.inv-scroll{color:var(--mu);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase}
+.inv-txt{font-family:'Cormorant Garamond',serif;font-size:clamp(1.05rem,3.5vw,1.2rem);line-height:1.9;color:var(--tx);font-style:italic;opacity:.9;white-space:pre-line}
+.inv-txt strong{font-style:normal;font-weight:600;color:var(--gold2)}
+.inv-cards{display:grid;grid-template-columns:1fr;gap:.9rem;margin-top:1.8rem}
+.inv-card{background:var(--bg3);border:1px solid var(--bdr);border-radius:14px;padding:1.3rem 1.5rem;display:flex;align-items:flex-start;gap:1rem;transition:border-color .3s,transform .3s;text-decoration:none;color:inherit}
+.inv-card:hover{border-color:rgba(201,168,108,.4);transform:translateY(-2px)}
+.inv-card-ico{font-size:1.3rem;flex-shrink:0;margin-top:.1rem}
+.inv-card-label{font-size:.62rem;letter-spacing:.18em;text-transform:uppercase;color:var(--mu);margin-bottom:.3rem}
+.inv-card-val{font-family:'Cormorant Garamond',serif;font-size:1.15rem;color:var(--tx)}
+.inv-card-sub{font-size:.78rem;color:var(--mu);margin-top:.2rem}
+.inv-map-hint{display:inline-flex;align-items:center;gap:.3rem;font-size:.72rem;color:var(--gold);margin-top:.5rem}
+.inv-tags{display:flex;flex-wrap:wrap;gap:.55rem;margin-top:1.4rem}
+.inv-tag-pill{background:rgba(201,168,108,.07);border:1px solid rgba(201,168,108,.2);border-radius:50px;padding:.38rem .95rem;font-size:.76rem;color:var(--gold2);letter-spacing:.04em}
+.inv-rsvp-box{background:var(--bg2);border:1px solid var(--bdr);border-radius:18px;padding:2.2rem 1.8rem;margin-top:1.8rem}
+.inv-fg{margin-bottom:1.3rem}
+.inv-lbl{display:block;font-size:.68rem;letter-spacing:.17em;text-transform:uppercase;color:var(--gold);margin-bottom:.55rem}
+.inv-input{width:100%;background:rgba(255,255,255,.03);border:1px solid var(--bdr);border-radius:10px;padding:.8rem 1rem;color:var(--tx);font-family:'Jost',sans-serif;font-size:.92rem;font-weight:300;outline:none;-webkit-appearance:none;transition:border-color .3s}
+.inv-input:focus{border-color:rgba(201,168,108,.5)}
+.inv-input option{background:var(--bg2)}
+.inv-radios{display:flex;gap:.7rem;flex-wrap:wrap}
+.inv-radio{flex:1;min-width:110px}
+.inv-radio input{display:none}
+.inv-radio label{display:flex;align-items:center;justify-content:center;padding:.8rem .5rem;border:1px solid var(--bdr);border-radius:10px;cursor:pointer;font-size:.85rem;color:var(--mu);transition:all .3s;text-align:center}
+.inv-radio input:checked+label{border-color:var(--gold);color:var(--gold2);background:rgba(201,168,108,.06)}
+.inv-btn{width:100%;padding:1.05rem;background:linear-gradient(135deg,var(--rose2),#7a2f4d);border:none;border-radius:12px;color:#fff;font-family:'Jost',sans-serif;font-size:.9rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;transition:all .3s;margin-top:.4rem}
+.inv-btn:hover{transform:translateY(-2px);box-shadow:0 8px 28px rgba(180,80,130,.3)}
+.inv-suc{text-align:center;padding:1.5rem 0}
+.inv-wa{display:inline-flex;align-items:center;gap:.55rem;background:#25D366;color:#fff;border:none;border-radius:50px;padding:.75rem 1.6rem;font-family:'Jost',sans-serif;font-size:.88rem;font-weight:500;cursor:pointer;margin-top:1.3rem;text-decoration:none;transition:all .3s}
+.inv-wa:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(37,211,102,.3)}
+.inv-final{text-align:center;padding:4rem 1.5rem 6rem;position:relative;z-index:1}
+.inv-quote{font-family:'Cormorant Garamond',serif;font-size:clamp(1.3rem,5vw,1.9rem);font-style:italic;line-height:1.65;color:var(--tx);max-width:480px;margin:2.5rem auto 2rem}
+.inv-quote em{color:var(--rose)}
+.inv-share{display:flex;gap:.7rem;justify-content:center;flex-wrap:wrap;margin-top:2rem}
+.inv-sbtn{display:inline-flex;align-items:center;gap:.45rem;padding:.75rem 1.5rem;border-radius:50px;font-family:'Jost',sans-serif;font-size:.82rem;font-weight:500;cursor:pointer;transition:all .3s;text-decoration:none;letter-spacing:.04em}
+.inv-sbtn:hover{transform:translateY(-2px)}
+.inv-sbtn.wa{background:#25D366;color:#fff;border:none}
+.inv-sbtn.wa:hover{box-shadow:0 6px 18px rgba(37,211,102,.3)}
+.inv-sbtn.cp{background:transparent;color:var(--gold);border:1px solid rgba(201,168,108,.3)}
+.inv-sbtn.cp:hover{background:rgba(201,168,108,.06)}
+.inv-adm-trigger{background:none;border:none;color:rgba(154,128,137,.25);font-size:.68rem;cursor:pointer;letter-spacing:.12em;transition:color .3s;padding:.5rem}
+.inv-adm-trigger:hover{color:var(--mu)}
+@keyframes inv-fadeUp{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
+@keyframes inv-fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes inv-bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(5px)}}
+.inv-ani-1{opacity:0;animation:inv-fadeUp .8s .2s forwards}
+.inv-ani-2{opacity:0;animation:inv-fadeUp .8s .5s forwards}
+.inv-ani-3{opacity:0;animation:inv-fadeUp .8s .8s forwards}
+.inv-ani-4{opacity:0;animation:inv-fadeIn 1s 1.1s forwards}
+.inv-ani-5{opacity:0;animation:inv-fadeUp .8s 1.2s forwards}
+.inv-ani-6{opacity:0;animation:inv-fadeIn 1s 2s forwards}
+.inv-reveal{opacity:0;transform:translateY(28px);transition:opacity .75s,transform .75s}
+.inv-reveal.on{opacity:1;transform:none}
+`
+
+// ─── UTILS ───────────────────────────────────────────────────────
+const pad = n => String(n).padStart(2, '0')
+function fmtDate(iso) {
+  const d = new Date(iso)
+  const dias = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado']
+  const meses = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro']
+  return `${d.getDate()} de ${meses[d.getMonth()]} de ${d.getFullYear()} · ${dias[d.getDay()]}`
+}
+function fmtHora(iso) {
+  const d = new Date(iso)
+  return `${pad(d.getHours())}h${pad(d.getMinutes())}`
+}
+
+// ─── CANVAS PETALS ───────────────────────────────────────────────
+function usePetals(canvasRef) {
+  useEffect(() => {
+    const cv = canvasRef.current; if (!cv) return
+    const ctx = cv.getContext('2d')
+    let raf, petals = []
+    const COLS = ['rgba(245,192,204,','rgba(212,132,154,','rgba(201,168,108,','rgba(255,220,230,']
+    const resize = () => { cv.width = window.innerWidth; cv.height = window.innerHeight }
+    resize(); window.addEventListener('resize', resize)
+    for (let i = 0; i < 30; i++) petals.push({
+      x: Math.random() * window.innerWidth, y: Math.random() * window.innerHeight - 100,
+      sz: Math.random() * 5 + 3, sp: Math.random() * .55 + .18,
+      dr: Math.random() * .35 - .17, rot: Math.random() * 360,
+      rs: (Math.random() - .5) * 1.5,
+      c: COLS[Math.floor(Math.random() * COLS.length)],
+      a: Math.random() * .45 + .12
+    })
+    const draw = () => {
+      ctx.clearRect(0, 0, cv.width, cv.height)
+      petals.forEach(p => {
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot * Math.PI / 180)
+        ctx.beginPath(); ctx.ellipse(0, 0, p.sz, p.sz * 1.8, 0, 0, Math.PI * 2)
+        ctx.fillStyle = p.c + p.a + ')'; ctx.fill(); ctx.restore()
+        p.y += p.sp; p.x += p.dr + Math.sin(p.y * .02) * .3; p.rot += p.rs
+        if (p.y > cv.height + 20) { p.y = -20; p.x = Math.random() * cv.width }
+      })
+      raf = requestAnimationFrame(draw)
+    }
+    draw()
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', resize) }
+  }, [])
+}
+
+// ─── COUNTDOWN HOOK ──────────────────────────────────────────────
+function useCountdown(targetIso) {
+  const [cd, setCd] = useState({ d: '--', h: '--', m: '--', s: '--', done: false })
+  useEffect(() => {
+    const tick = () => {
+      const diff = new Date(targetIso) - new Date()
+      if (diff <= 0) { setCd(x => ({ ...x, done: true })); return }
+      setCd({ d: pad(Math.floor(diff / 864e5)), h: pad(Math.floor((diff % 864e5) / 36e5)), m: pad(Math.floor((diff % 36e5) / 6e4)), s: pad(Math.floor((diff % 6e4) / 1e3)), done: false })
+    }
+    tick(); const t = setInterval(tick, 1000); return () => clearInterval(t)
+  }, [targetIso])
+  return cd
+}
+
+// ─── RSVP FORM ───────────────────────────────────────────────────
+function RsvpForm({ cfg, onSubmit }) {
+  const [nome, setNome] = useState('')
+  const [acomp, setAcomp] = useState('0')
+  const [vai, setVai] = useState(null)
+  const [done, setDone] = useState(false)
+  const [waUrl, setWaUrl] = useState('#')
+
+  const submit = () => {
+    if (!nome.trim()) { alert('Por favor, indica o teu nome.'); return }
+    if (vai === null) { alert('Por favor confirma se comparecias ou não.'); return }
+    const acompTxt = acomp === '0' ? 'sem acompanhantes' : `com ${acomp} acompanhante${+acomp > 1 ? 's' : ''}`
+    const msg = vai
+      ? `Olá ${cfg.primeiro}! 🎉 Confirmo a minha presença no teu aniversário de ${cfg.idade} anos no dia ${fmtDate(cfg.data).split('·')[0].trim()}.\n\nNome: ${nome}\nAcompanhantes: ${acompTxt}\n\nMal posso esperar! 🌹`
+      : `Olá ${cfg.primeiro}! Recebi o teu convite com muito carinho.\n\nInfelizmente não me será possível comparecer, mas desejo-te um aniversário maravilhoso! 🌹\n\n— ${nome}`
+    const url = `https://wa.me/${cfg.wa}?text=${encodeURIComponent(msg)}`
+    setWaUrl(url)
+    onSubmit({ nome: nome.trim(), acomp: +acomp, vai, ts: new Date().toISOString() })
+    setDone(true)
+  }
+
+  if (done) return (
+    <div className="inv-suc">
+      <div style={{ fontSize: '2.5rem', marginBottom: '.8rem' }}>{vai ? '🎊' : '🌹'}</div>
+      <h3 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: '1.7rem', color: 'var(--rose)', marginBottom: '.6rem' }}>
+        {vai ? 'Que alegria!' : 'Obrigada na mesma'}
+      </h3>
+      <p style={{ color: 'var(--mu)', fontSize: '.88rem', lineHeight: 1.7 }}>
+        {vai ? `${nome}, a tua confirmação faz o meu coração transbordar de felicidade. Até ${fmtDate(cfg.data).split('·')[0].trim()}!` : `${nome}, é uma pena que não possas vir, mas a tua mensagem chegará ao meu coração.`}
+      </p>
+      <a href={waUrl} target="_blank" rel="noopener" className="inv-wa">
+        <WaIcon /> Enviar confirmação pelo WhatsApp
+      </a>
+    </div>
+  )
+
+  return (
+    <div>
+      <div className="inv-fg">
+        <label className="inv-lbl">O teu nome</label>
+        <input className="inv-input" type="text" placeholder="Como te chamas?" value={nome} onChange={e => setNome(e.target.value)} />
+      </div>
+      <div className="inv-fg">
+        <label className="inv-lbl">Acompanhantes</label>
+        <select className="inv-input" value={acomp} onChange={e => setAcomp(e.target.value)}>
+          <option value="0">Venho sozinho/a</option>
+          {[1,2,3,4].map(n => <option key={n} value={n}>Trago {n} acompanhante{n > 1 ? 's' : ''}</option>)}
+        </select>
+      </div>
+      <div className="inv-fg">
+        <label className="inv-lbl">Confirmação</label>
+        <div className="inv-radios">
+          <div className="inv-radio"><input type="radio" id="r-sim" name="vai" checked={vai === true} onChange={() => setVai(true)} /><label htmlFor="r-sim">🎉 Com certeza que vou!</label></div>
+          <div className="inv-radio"><input type="radio" id="r-nao" name="vai" checked={vai === false} onChange={() => setVai(false)} /><label htmlFor="r-nao">😢 Infelizmente não posso</label></div>
+        </div>
+      </div>
+      <button className="inv-btn" onClick={submit}>Confirmar Presença</button>
+    </div>
+  )
+}
+
+// ─── INVITE SCREEN ───────────────────────────────────────────────
+function InviteScreen({ cfg, onRsvp, onAdmin }) {
+  const canvasRef = useRef(null)
+  usePetals(canvasRef)
+  const cd = useCountdown(cfg.data)
+
+  useEffect(() => {
+    const els = document.querySelectorAll('.inv-reveal')
+    const obs = new IntersectionObserver(entries => entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('on'); obs.unobserve(e.target) } }), { threshold: .12 })
+    els.forEach(el => obs.observe(el))
+    return () => obs.disconnect()
+  }, [])
+
+  const pageUrl = window.location.href
+  const waShare = `https://wa.me/?text=${encodeURIComponent(`✨ Recebi um convite especial! ${cfg.nome} celebra ${cfg.idade} anos. Confirma a tua presença aqui: ${pageUrl}`)}`
+  const copyLink = async () => {
+    try { await navigator.clipboard.writeText(pageUrl) } catch { }
+    alert('Ligação copiada!')
+  }
+  const tags = cfg.tags.split(',').map(t => t.trim()).filter(Boolean)
+
+  return (
+    <div className="inv-root">
+      <style>{CSS}</style>
+      <canvas ref={canvasRef} />
+
+      {/* HERO */}
+      <div className="inv-hero">
+        <p className="inv-tag inv-ani-1">Um convite especial para ti</p>
+        <h1 className="inv-name inv-ani-2"><em>{cfg.primeiro}</em><br />{cfg.nome.split(' ').slice(1).join(' ') || ''}</h1>
+        <p className="inv-sub inv-ani-3">celebra os seus {cfg.idade} anos</p>
+        <div className="inv-rule inv-ani-4" />
+        {cd.done
+          ? <p style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: '1.4rem', fontStyle: 'italic', color: 'var(--rose)', marginBottom: '2rem' }} className="inv-ani-5">Hoje é o grande dia! 🎉</p>
+          : <div className="inv-cd inv-ani-5">
+            {[['d', 'Dias'], ['h', 'Horas'], ['m', 'Minutos'], ['s', 'Segundos']].map(([k, l]) =>
+              <div key={k} className="inv-cdb"><span>{cd[k]}</span><span>{l}</span></div>
+            )}
+          </div>
+        }
+        <p className="inv-scroll inv-ani-6">↓ Explora o teu convite</p>
+      </div>
+
+      {/* TEXTO */}
+      <section style={{ padding: '3rem 1.4rem 4rem' }}>
+        <div style={{ maxWidth: 580, margin: '0 auto' }} className="inv-reveal">
+          <span className="inv-tag">Uma noite inesquecível</span>
+          <div className="inv-rule" style={{ margin: '1rem 0 1.8rem' }} />
+          <p className="inv-txt">{cfg.texto}</p>
+        </div>
+      </section>
+
+      {/* DETALHES */}
+      <section>
+        <div style={{ maxWidth: 580, margin: '0 auto' }} className="inv-reveal">
+          <span className="inv-tag">Quando & Onde</span>
+          <h2 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 'clamp(1.8rem,7vw,2.8rem)', fontWeight: 300, color: 'var(--tx)', marginBottom: '1.5rem' }}>
+            Detalhes do <em style={{ fontStyle: 'italic', color: 'var(--rose)' }}>Evento</em>
+          </h2>
+          <div className="inv-cards">
+            <div className="inv-card">
+              <div className="inv-card-ico">🗓</div>
+              <div><p className="inv-card-label">Data</p><p className="inv-card-val">{fmtDate(cfg.data).split('·')[0].trim()}</p><p className="inv-card-sub">{fmtDate(cfg.data).split('·')[1]?.trim()}</p></div>
+            </div>
+            <div className="inv-card">
+              <div className="inv-card-ico">⏰</div>
+              <div><p className="inv-card-label">Hora</p><p className="inv-card-val">{fmtHora(cfg.data)}</p><p className="inv-card-sub">Portas abrem às {cfg.portas}</p></div>
+            </div>
+            <a className="inv-card" href={cfg.maps} target="_blank" rel="noopener">
+              <div className="inv-card-ico">📍</div>
+              <div>
+                <p className="inv-card-label">Local</p>
+                <p className="inv-card-val">{cfg.local}</p>
+                <p className="inv-card-sub">{cfg.morada}</p>
+                <p className="inv-map-hint">Ver no Google Maps ↗</p>
+              </div>
+            </a>
+          </div>
+          <div className="inv-tags">{tags.map((t, i) => <span key={i} className="inv-tag-pill">{t}</span>)}</div>
+        </div>
+      </section>
+
+      {/* RSVP */}
+      <section>
+        <div style={{ maxWidth: 580, margin: '0 auto' }} className="inv-reveal">
+          <span className="inv-tag">Confirmação</span>
+          <h2 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 'clamp(1.8rem,7vw,2.8rem)', fontWeight: 300, color: 'var(--tx)', marginBottom: '.6rem' }}>
+            A tua <em style={{ fontStyle: 'italic', color: 'var(--rose)' }}>presença</em>
+          </h2>
+          <p style={{ color: 'var(--mu)', fontSize: '.88rem', lineHeight: 1.7, marginBottom: '.5rem' }}>Confirma até <strong style={{ color: 'var(--gold2)' }}>{cfg.prazo}</strong> para que possamos preparar tudo com carinho.</p>
+          <div className="inv-rsvp-box">
+            <RsvpForm cfg={cfg} onSubmit={onRsvp} />
+          </div>
+        </div>
+      </section>
+
+      {/* FINAL */}
+      <div className="inv-final inv-reveal">
+        <div className="inv-rule" style={{ margin: '0 auto 2.5rem' }} />
+        <p className="inv-quote">"Contamos contigo para tornar esta noite <em>verdadeiramente inesquecível.</em>"</p>
+        <p style={{ color: 'var(--mu)', fontSize: '.83rem', letterSpacing: '.05em' }}>Com amor,</p>
+        <p style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: '1.5rem', color: 'var(--rose)', marginTop: '.3rem' }}>{cfg.nome}</p>
+        <div className="inv-share">
+          <a href={waShare} target="_blank" rel="noopener" className="inv-sbtn wa"><WaIcon /> Partilhar no WhatsApp</a>
+          <button className="inv-sbtn cp" onClick={copyLink}>🔗 Copiar Ligação</button>
+        </div>
+        <div style={{ marginTop: '3rem' }}>
+          <button className="inv-adm-trigger" onClick={onAdmin}>⚙ admin</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── ICONS ───────────────────────────────────────────────────────
+const WaIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
+
+// ─── PIN MODAL ────────────────────────────────────────────────────
+function PinModal({ onSuccess, onClose, correctPin }) {
+  const [val, setVal] = useState('')
+  const [err, setErr] = useState(false)
+  const check = () => { if (val === correctPin) { onSuccess() } else { setErr(true); setVal(''); setTimeout(() => setErr(false), 1200) } }
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(9,5,10,.92)', zIndex: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
+      <div style={{ background: '#1e1018', border: '1px solid rgba(201,168,108,.2)', borderRadius: 20, padding: '2.5rem 2rem', width: '100%', maxWidth: 340, textAlign: 'center' }}>
+        <div style={{ fontSize: '2rem', marginBottom: '.8rem' }}>🔐</div>
+        <p style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: '1.4rem', color: '#f2e8ec', marginBottom: '.5rem' }}>Acesso Admin</p>
+        <p style={{ color: '#9a8089', fontSize: '.83rem', marginBottom: '1.5rem' }}>Insere o PIN de administrador</p>
+        <input type="password" maxLength={8} value={val} onChange={e => setVal(e.target.value)} onKeyDown={e => e.key === 'Enter' && check()}
+          placeholder="••••" style={{ width: '100%', textAlign: 'center', fontSize: '1.5rem', letterSpacing: '.3em', padding: '.7rem', borderRadius: 10, border: `1px solid ${err ? '#e24b4a' : 'rgba(201,168,108,.2)'}`, background: 'rgba(255,255,255,.03)', color: '#f2e8ec', outline: 'none', marginBottom: '.5rem' }} />
+        {err && <p style={{ color: '#e24b4a', fontSize: '.8rem', marginBottom: '.5rem' }}>PIN incorreto</p>}
+        <div style={{ display: 'flex', gap: '.7rem', marginTop: '1rem' }}>
+          <button onClick={onClose} style={{ flex: 1, padding: '.75rem', borderRadius: 10, border: '1px solid rgba(201,168,108,.2)', background: 'transparent', color: '#9a8089', cursor: 'pointer', fontSize: '.88rem' }}>Cancelar</button>
+          <button onClick={check} style={{ flex: 1, padding: '.75rem', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg,#c46a8a,#7a2f4d)', color: '#fff', cursor: 'pointer', fontSize: '.88rem', fontWeight: 500 }}>Entrar</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── ADMIN SCREEN ─────────────────────────────────────────────────
+function AdminScreen({ cfg, rsvps, onSave, onViewConvite, onViewPresencas }) {
+  const [form, setForm] = useState({ ...cfg })
+  const [saved, setSaved] = useState(false)
+  const f = (k) => (e) => setForm(x => ({ ...x, [k]: e.target.value }))
+  const save = () => { onSave(form); setSaved(true); setTimeout(() => setSaved(false), 2500) }
+  const going = rsvps.filter(r => r.vai).length
+  const notGoing = rsvps.filter(r => !r.vai).length
+  const totalGuests = rsvps.filter(r => r.vai).reduce((a, r) => a + 1 + r.acomp, 0)
+
+  const inp = (k, type = 'text', ph = '') => (
+    <input type={type} value={form[k]} onChange={f(k)} placeholder={ph}
+      style={{ width: '100%', padding: '.65rem .9rem', borderRadius: 8, border: '1px solid #e5e7eb', fontSize: '.9rem', outline: 'none', marginTop: '.4rem', color: '#111', background: '#fff' }} />
+  )
+  const lbl = (t) => <label style={{ fontSize: '.75rem', fontWeight: 600, color: '#6b7280', letterSpacing: '.08em', textTransform: 'uppercase', display: 'block' }}>{t}</label>
+  const card = (content) => <div style={{ background: '#fff', border: '1px solid #f3f4f6', borderRadius: 14, padding: '1.4rem', marginBottom: '1rem', boxShadow: '0 1px 4px rgba(0,0,0,.04)' }}>{content}</div>
+  const sec = (title, icon) => <p style={{ fontSize: '.8rem', fontWeight: 600, color: '#374151', letterSpacing: '.06em', textTransform: 'uppercase', marginBottom: '.9rem', display: 'flex', alignItems: 'center', gap: '.4rem' }}><span>{icon}</span>{title}</p>
+  const row = (children) => <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.8rem', marginBottom: '.9rem' }}>{children}</div>
+  const fg = (children, mb = '.9rem') => <div style={{ marginBottom: mb }}>{children}</div>
+
+  return (
+    <div style={{ background: '#f9fafb', minHeight: '100vh', fontFamily: 'system-ui,sans-serif' }}>
+      {/* TOP BAR */}
+      <div style={{ background: '#1e1018', padding: '1rem 1.4rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'sticky', top: 0, zIndex: 10, boxShadow: '0 2px 12px rgba(0,0,0,.3)' }}>
+        <div>
+          <p style={{ color: '#c9a86c', fontSize: '.7rem', letterSpacing: '.2em', textTransform: 'uppercase' }}>EKUATIÇO · Invites</p>
+          <p style={{ color: '#f2e8ec', fontSize: '.95rem', fontWeight: 500 }}>Painel de Controlo</p>
+        </div>
+        <div style={{ display: 'flex', gap: '.6rem' }}>
+          <button onClick={onViewPresencas} style={{ padding: '.5rem 1rem', borderRadius: 8, border: '1px solid rgba(201,168,108,.3)', background: 'transparent', color: '#c9a86c', fontSize: '.8rem', cursor: 'pointer' }}>📋 Presenças ({going})</button>
+          <button onClick={onViewConvite} style={{ padding: '.5rem 1rem', borderRadius: 8, border: 'none', background: '#c46a8a', color: '#fff', fontSize: '.8rem', cursor: 'pointer', fontWeight: 500 }}>👁 Ver Convite</button>
+        </div>
+      </div>
+
+      <div style={{ maxWidth: 600, margin: '0 auto', padding: '1.5rem 1.2rem' }}>
+        {/* STATS */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: '.7rem', marginBottom: '1.4rem' }}>
+          {[['🎉', String(going), 'Confirmados'], ['😢', String(notGoing), 'Não vêm'], ['👥', String(totalGuests), 'Total pessoas']].map(([ic, n, lb]) => (
+            <div key={lb} style={{ background: '#fff', border: '1px solid #f3f4f6', borderRadius: 12, padding: '.9rem', textAlign: 'center', boxShadow: '0 1px 4px rgba(0,0,0,.04)' }}>
+              <div style={{ fontSize: '1.1rem', marginBottom: '.2rem' }}>{ic}</div>
+              <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#111', lineHeight: 1 }}>{n}</div>
+              <div style={{ fontSize: '.68rem', color: '#9ca3af', marginTop: '.2rem', textTransform: 'uppercase', letterSpacing: '.06em' }}>{lb}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* EVENTO */}
+        {card(<>
+          {sec('Aniversariante', '🎂')}
+          {row(<>
+            {fg(<>{lbl('Nome completo')}{inp('nome')}</>)}
+            {fg(<>{lbl('Primeiro nome')}{inp('primeiro')}</>)}
+          </>)}
+          {fg(<>{lbl('Idade que completa')}{inp('idade', 'number')}</>)}
+        </>)}
+
+        {/* DATA & LOCAL */}
+        {card(<>
+          {sec('Data & Local', '📍')}
+          {fg(<>{lbl('Data e hora do evento')}{inp('data', 'datetime-local')}</>)}
+          {row(<>
+            {fg(<>{lbl('Hora abertura de portas')}{inp('portas', 'text', 'ex: 19h45')}</>)}
+            {fg(<>{lbl('Prazo RSVP')}{inp('prazo', 'text', 'ex: 7 de Junho')}</>)}
+          </>)}
+          {fg(<>{lbl('Nome do espaço')}{inp('local')}</>)}
+          {fg(<>{lbl('Morada')}{inp('morada')}</>)}
+          {fg(<>{lbl('Link Google Maps')}{inp('maps', 'url', 'https://maps.google.com/...')}</>)}
+        </>)}
+
+        {/* WHATSAPP */}
+        {card(<>
+          {sec('WhatsApp', '💬')}
+          {fg(<>{lbl('Número (sem + ou espaços)')}<input type="tel" value={form.wa} onChange={f('wa')} placeholder="244900000000"
+            style={{ width: '100%', padding: '.65rem .9rem', borderRadius: 8, border: '1px solid #e5e7eb', fontSize: '.9rem', outline: 'none', marginTop: '.4rem' }} /></>)}
+          <p style={{ fontSize: '.78rem', color: '#9ca3af', marginTop: '.3rem' }}>Ex: 244923456789 (Angola) · As confirmações dos convidados serão enviadas para este número.</p>
+        </>)}
+
+        {/* TEXTO */}
+        {card(<>
+          {sec('Texto do convite', '✍️')}
+          <textarea value={form.texto} onChange={f('texto')} rows={7}
+            style={{ width: '100%', padding: '.65rem .9rem', borderRadius: 8, border: '1px solid #e5e7eb', fontSize: '.88rem', outline: 'none', resize: 'vertical', lineHeight: 1.7, fontFamily: 'serif', color: '#374151' }} />
+          <p style={{ fontSize: '.75rem', color: '#9ca3af', marginTop: '.3rem' }}>Usa \n\n para separar parágrafos.</p>
+        </>)}
+
+        {/* INFO EXTRA */}
+        {card(<>
+          {sec('Informações adicionais', '✨')}
+          <textarea value={form.tags} onChange={f('tags')} rows={3}
+            style={{ width: '100%', padding: '.65rem .9rem', borderRadius: 8, border: '1px solid #e5e7eb', fontSize: '.88rem', outline: 'none', resize: 'vertical' }} />
+          <p style={{ fontSize: '.75rem', color: '#9ca3af', marginTop: '.3rem' }}>Separadas por vírgula. Ex: ✨ Traje: Elegante,🎂 Jantar incluído</p>
+        </>)}
+
+        {/* SEGURANÇA */}
+        {card(<>
+          {sec('Segurança', '🔐')}
+          {fg(<>{lbl('PIN de administrador')}<input type="password" value={form.pin} onChange={f('pin')} maxLength={8}
+            style={{ width: '100%', padding: '.65rem .9rem', borderRadius: 8, border: '1px solid #e5e7eb', fontSize: '1rem', letterSpacing: '.2em', outline: 'none', marginTop: '.4rem' }} /></>)}
+          <p style={{ fontSize: '.75rem', color: '#9ca3af', marginTop: '.3rem' }}>Usa este PIN para aceder ao painel a partir do convite.</p>
+        </>)}
+
+        {/* SAVE */}
+        <button onClick={save} style={{ width: '100%', padding: '1.1rem', borderRadius: 12, border: 'none', background: saved ? '#059669' : 'linear-gradient(135deg,#c46a8a,#7a2f4d)', color: '#fff', fontSize: '1rem', fontWeight: 600, cursor: 'pointer', letterSpacing: '.06em', transition: 'background .4s', marginBottom: '2rem' }}>
+          {saved ? '✅ Guardado com sucesso!' : '💾 Guardar Alterações'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ─── PRESENCAS SCREEN ────────────────────────────────────────────
+function PresencasScreen({ rsvps, cfg, onClear, onBack }) {
+  const [filter, setFilter] = useState('todos')
+  const going = rsvps.filter(r => r.vai)
+  const notGoing = rsvps.filter(r => !r.vai)
+  const totalGuests = going.reduce((a, r) => a + 1 + r.acomp, 0)
+  const visible = filter === 'todos' ? rsvps : filter === 'vao' ? going : notGoing
+  const fmtTs = ts => { try { return new Date(ts).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) } catch { return ts } }
+
+  const exportTxt = () => {
+    const lines = [`PRESENÇAS — ${cfg.nome} · ${cfg.idade} Anos`, `Data geração: ${new Date().toLocaleString('pt-PT')}`, '', '=== CONFIRMADOS ===']
+    going.forEach((r, i) => lines.push(`${i + 1}. ${r.nome} (${r.acomp === 0 ? 'sozinho/a' : `+${r.acomp}`}) · ${fmtTs(r.ts)}`))
+    lines.push('', '=== NÃO COMPARECEM ===')
+    notGoing.forEach((r, i) => lines.push(`${i + 1}. ${r.nome} · ${fmtTs(r.ts)}`))
+    lines.push('', `Total confirmados: ${going.length}`, `Total pessoas esperadas: ${totalGuests}`)
+    const a = document.createElement('a'); a.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(lines.join('\n')); a.download = `presencas-${cfg.primeiro}.txt`; a.click()
+  }
+
+  return (
+    <div style={{ background: '#f9fafb', minHeight: '100vh', fontFamily: 'system-ui,sans-serif' }}>
+      <div style={{ background: '#1e1018', padding: '1rem 1.4rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'sticky', top: 0, zIndex: 10, boxShadow: '0 2px 12px rgba(0,0,0,.3)' }}>
+        <div>
+          <p style={{ color: '#c9a86c', fontSize: '.7rem', letterSpacing: '.2em', textTransform: 'uppercase' }}>EKUATIÇO · Invites</p>
+          <p style={{ color: '#f2e8ec', fontSize: '.95rem', fontWeight: 500 }}>Lista de Presenças</p>
+        </div>
+        <div style={{ display: 'flex', gap: '.6rem' }}>
+          <button onClick={exportTxt} style={{ padding: '.5rem 1rem', borderRadius: 8, border: '1px solid rgba(201,168,108,.3)', background: 'transparent', color: '#c9a86c', fontSize: '.8rem', cursor: 'pointer' }}>⬇ Exportar</button>
+          <button onClick={onBack} style={{ padding: '.5rem 1rem', borderRadius: 8, border: 'none', background: '#c46a8a', color: '#fff', fontSize: '.8rem', cursor: 'pointer', fontWeight: 500 }}>⚙ Admin</button>
+        </div>
+      </div>
+
+      <div style={{ maxWidth: 600, margin: '0 auto', padding: '1.5rem 1.2rem' }}>
+        {/* STATS */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: '.6rem', marginBottom: '1.4rem' }}>
+          {[['📨', rsvps.length, 'Respostas'], ['🎉', going.length, 'Vão'], ['😢', notGoing.length, 'Não vão'], ['👥', totalGuests, 'Pessoas']].map(([ic, n, lb]) => (
+            <div key={lb} style={{ background: '#fff', border: '1px solid #f3f4f6', borderRadius: 12, padding: '.8rem .5rem', textAlign: 'center', boxShadow: '0 1px 4px rgba(0,0,0,.04)' }}>
+              <div style={{ fontSize: '1rem' }}>{ic}</div>
+              <div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#111', lineHeight: 1.1 }}>{n}</div>
+              <div style={{ fontSize: '.63rem', color: '#9ca3af', marginTop: '.2rem', textTransform: 'uppercase', letterSpacing: '.05em' }}>{lb}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* FILTER */}
+        <div style={{ display: 'flex', gap: '.5rem', marginBottom: '1rem' }}>
+          {[['todos', 'Todos', rsvps.length], ['vao', '🎉 Vão', going.length], ['naovao', '😢 Não vão', notGoing.length]].map(([v, l, c]) => (
+            <button key={v} onClick={() => setFilter(v)} style={{ padding: '.45rem .9rem', borderRadius: 50, border: `1px solid ${filter === v ? '#c9a86c' : '#e5e7eb'}`, background: filter === v ? '#1e1018' : '#fff', color: filter === v ? '#c9a86c' : '#6b7280', fontSize: '.8rem', cursor: 'pointer', fontWeight: filter === v ? 600 : 400 }}>{l} ({c})</button>
+          ))}
+        </div>
+
+        {/* LIST */}
+        {visible.length === 0
+          ? <div style={{ textAlign: 'center', padding: '3rem 0', color: '#9ca3af' }}><div style={{ fontSize: '2rem', marginBottom: '.7rem' }}>📭</div><p>Ainda não há respostas nesta categoria.</p></div>
+          : visible.map((r, i) => (
+            <div key={i} style={{ background: '#fff', border: '1px solid #f3f4f6', borderRadius: 12, padding: '1rem 1.2rem', marginBottom: '.6rem', display: 'flex', alignItems: 'center', gap: '.9rem', boxShadow: '0 1px 4px rgba(0,0,0,.03)' }}>
+              <div style={{ width: 38, height: 38, borderRadius: '50%', background: r.vai ? '#fdf2f8' : '#f0fdf4', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem', flexShrink: 0 }}>{r.vai ? '🎉' : '😢'}</div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <p style={{ fontWeight: 600, color: '#111', fontSize: '.95rem', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.nome}</p>
+                <p style={{ fontSize: '.78rem', color: '#9ca3af', margin: 0, marginTop: '.1rem' }}>
+                  {r.vai ? (r.acomp === 0 ? 'Sozinho/a' : `+${r.acomp} acompanhante${r.acomp > 1 ? 's' : ''}`) : 'Não comparece'} · {fmtTs(r.ts)}
+                </p>
+              </div>
+              {r.vai && <div style={{ background: '#fdf2f8', borderRadius: 50, padding: '.25rem .7rem', fontSize: '.75rem', color: '#be185d', fontWeight: 600, flexShrink: 0 }}>{1 + r.acomp} {1 + r.acomp === 1 ? 'pessoa' : 'pessoas'}</div>}
+            </div>
+          ))
+        }
+
+        {rsvps.length > 0 && (
+          <button onClick={() => { if (window.confirm('Tens a certeza? Esta ação é irreversível.')) onClear() }}
+            style={{ width: '100%', padding: '.75rem', borderRadius: 10, border: '1px solid #fee2e2', background: '#fff', color: '#ef4444', fontSize: '.85rem', cursor: 'pointer', marginTop: '1rem' }}>
+            🗑 Limpar todas as respostas
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ─── ROOT ────────────────────────────────────────────────────────
+export default function App() {
+  const [screen, setScreen] = useState('convite')
+  const [cfg, setCfg] = useState(DEF)
+  const [rsvps, setRsvps] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [showPin, setShowPin] = useState(false)
+  const [pinTarget, setPinTarget] = useState('admin')
+
+  useEffect(() => {
+    ;(async () => {
+      const c = await stor.get(SK.cfg); if (c) setCfg({ ...DEF, ...c })
+      const r = await stor.get(SK.rsvp); if (r) setRsvps(r)
+      setLoading(false)
+    })()
+  }, [])
+
+  const saveCfg = async (newCfg) => { setCfg(newCfg); await stor.set(SK.cfg, newCfg) }
+  const addRsvp = async (entry) => { const next = [...rsvps, entry]; setRsvps(next); await stor.set(SK.rsvp, next) }
+  const clearRsvps = async () => { setRsvps([]); await stor.set(SK.rsvp, []) }
+
+  const openAdmin = (target = 'admin') => { setPinTarget(target); setShowPin(true) }
+
+  if (loading) return (
+    <div style={{ background: '#09050a', minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '1rem' }}>
+      <div style={{ width: 40, height: 40, border: '2px solid rgba(201,168,108,.2)', borderTop: '2px solid #c9a86c', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
+      <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
+      <p style={{ color: '#9a8089', fontSize: '.8rem', letterSpacing: '.15em', textTransform: 'uppercase' }}>A carregar...</p>
+    </div>
+  )
+
+  return (
+    <>
+      {showPin && <PinModal correctPin={cfg.pin} onSuccess={() => { setShowPin(false); setScreen(pinTarget) }} onClose={() => setShowPin(false)} />}
+      {screen === 'convite' && <InviteScreen cfg={cfg} onRsvp={addRsvp} onAdmin={() => openAdmin('admin')} />}
+      {screen === 'admin' && <AdminScreen cfg={cfg} rsvps={rsvps} onSave={saveCfg} onViewConvite={() => setScreen('convite')} onViewPresencas={() => setScreen('presencas')} />}
+      {screen === 'presencas' && <PresencasScreen rsvps={rsvps} cfg={cfg} onClear={clearRsvps} onBack={() => setScreen('admin')} />}
+    </>
+  )
+}
